@@ -8,8 +8,13 @@
 */
 
 #include <assert.h>
+#ifndef NFD_DBUS_DLOPEN
 #include <dbus/dbus.h>
+#else
+#include <dlfcn.h>
+#endif
 #include <errno.h>
+#include <stdarg.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -45,7 +50,137 @@ case-sensitive file extensions, perhaps in the vast majority of cases users actu
 filters to be case-insensitive.
 */
 
+#ifdef NFD_DBUS_DLOPEN
+// Minimal ABI-stable libdbus-1 declarations used when loading libdbus dynamically via dlopen.
+extern "C" {
+using dbus_uint32_t = uint32_t;
+using dbus_bool_t = dbus_uint32_t;
+
+enum DBusBusType { DBUS_BUS_SESSION = 0 };
+
+struct DBusConnection;
+struct DBusMessage;
+
+struct DBusError {
+    const char* name;
+    const char* message;
+
+    unsigned int dummy1 : 1;
+    unsigned int dummy2 : 1;
+    unsigned int dummy3 : 1;
+    unsigned int dummy4 : 1;
+    unsigned int dummy5 : 1;
+
+    void* padding1;
+};
+
+struct DBusMessageIter {
+    void* dummy1;
+    void* dummy2;
+    dbus_uint32_t dummy3;
+    int dummy4;
+    int dummy5;
+    int dummy6;
+    int dummy7;
+    int dummy8;
+    int dummy9;
+    int dummy10;
+    int dummy11;
+    int pad1;
+    void* pad2;
+    void* pad3;
+};
+
+using dbus_bus_add_match_fn = void (*)(DBusConnection*, const char*, DBusError*);
+using dbus_bus_get_fn = DBusConnection* (*)(DBusBusType, DBusError*);
+using dbus_bus_get_unique_name_fn = const char* (*)(DBusConnection*);
+using dbus_bus_remove_match_fn = void (*)(DBusConnection*, const char*, DBusError*);
+using dbus_connection_pop_message_fn = DBusMessage* (*)(DBusConnection*);
+using dbus_connection_read_write_fn = dbus_bool_t (*)(DBusConnection*, int);
+using dbus_connection_send_with_reply_and_block_fn = DBusMessage* (*)(DBusConnection*,
+                                                                      DBusMessage*,
+                                                                      int,
+                                                                      DBusError*);
+using dbus_connection_unref_fn = void (*)(DBusConnection*);
+using dbus_error_free_fn = void (*)(DBusError*);
+using dbus_error_init_fn = void (*)(DBusError*);
+using dbus_error_is_set_fn = dbus_bool_t (*)(const DBusError*);
+using dbus_message_is_signal_fn = dbus_bool_t (*)(DBusMessage*, const char*, const char*);
+using dbus_message_iter_append_basic_fn = dbus_bool_t (*)(DBusMessageIter*, int, const void*);
+using dbus_message_iter_close_container_fn = dbus_bool_t (*)(DBusMessageIter*, DBusMessageIter*);
+using dbus_message_iter_get_arg_type_fn = int (*)(DBusMessageIter*);
+using dbus_message_iter_get_basic_fn = void (*)(DBusMessageIter*, void*);
+using dbus_message_iter_get_element_count_fn = int (*)(DBusMessageIter*);
+using dbus_message_iter_init_fn = dbus_bool_t (*)(DBusMessage*, DBusMessageIter*);
+using dbus_message_iter_init_append_fn = void (*)(DBusMessage*, DBusMessageIter*);
+using dbus_message_iter_next_fn = dbus_bool_t (*)(DBusMessageIter*);
+using dbus_message_iter_open_container_fn = dbus_bool_t (*)(DBusMessageIter*,
+                                                            int,
+                                                            const char*,
+                                                            DBusMessageIter*);
+using dbus_message_iter_recurse_fn = void (*)(DBusMessageIter*, DBusMessageIter*);
+using dbus_message_new_method_call_fn = DBusMessage* (*)(const char*,
+                                                         const char*,
+                                                         const char*,
+                                                         const char*);
+using dbus_message_unref_fn = void (*)(DBusMessage*);
+using dbus_move_error_fn = void (*)(DBusError*, DBusError*);
+}  // extern "C"
+
+static_assert(sizeof(DBusMessageIter) == sizeof(nfdpathsetenum_t),
+              "DBusMessageIter size mismatch with nfdpathsetenum_t");
+static_assert(alignof(DBusMessageIter) == alignof(nfdpathsetenum_t),
+              "DBusMessageIter alignment mismatch with nfdpathsetenum_t");
+
+constexpr int DBUS_TIMEOUT_INFINITE = 0x7fffffff;
+constexpr int DBUS_TYPE_INVALID = static_cast<int>('\0');
+constexpr int DBUS_TYPE_BYTE = static_cast<int>('y');
+constexpr int DBUS_TYPE_BOOLEAN = static_cast<int>('b');
+constexpr int DBUS_TYPE_UINT32 = static_cast<int>('u');
+constexpr int DBUS_TYPE_STRING = static_cast<int>('s');
+constexpr int DBUS_TYPE_OBJECT_PATH = static_cast<int>('o');
+constexpr int DBUS_TYPE_ARRAY = static_cast<int>('a');
+constexpr int DBUS_TYPE_VARIANT = static_cast<int>('v');
+constexpr int DBUS_TYPE_STRUCT = static_cast<int>('r');
+constexpr int DBUS_TYPE_DICT_ENTRY = static_cast<int>('e');
+#endif
+
 namespace {
+
+#ifdef NFD_DBUS_DLOPEN
+void* dbus_handle = nullptr;
+
+#define NFD_DBUS_FUNC_LIST(X)                    \
+    X(dbus_bus_add_match)                        \
+    X(dbus_bus_get)                              \
+    X(dbus_bus_get_unique_name)                  \
+    X(dbus_bus_remove_match)                     \
+    X(dbus_connection_pop_message)               \
+    X(dbus_connection_read_write)                \
+    X(dbus_connection_send_with_reply_and_block) \
+    X(dbus_connection_unref)                     \
+    X(dbus_error_free)                           \
+    X(dbus_error_init)                           \
+    X(dbus_error_is_set)                         \
+    X(dbus_message_is_signal)                    \
+    X(dbus_message_iter_append_basic)            \
+    X(dbus_message_iter_close_container)         \
+    X(dbus_message_iter_get_arg_type)            \
+    X(dbus_message_iter_get_basic)               \
+    X(dbus_message_iter_get_element_count)       \
+    X(dbus_message_iter_init)                    \
+    X(dbus_message_iter_init_append)             \
+    X(dbus_message_iter_next)                    \
+    X(dbus_message_iter_open_container)          \
+    X(dbus_message_iter_recurse)                 \
+    X(dbus_message_new_method_call)              \
+    X(dbus_message_unref)                        \
+    X(dbus_move_error)
+
+#define NFD_DECLARE_DBUS_FUNC(name) name##_fn name = nullptr;
+NFD_DBUS_FUNC_LIST(NFD_DECLARE_DBUS_FUNC)
+#undef NFD_DECLARE_DBUS_FUNC
+#endif
 
 struct DBusMessage_Guard {
     DBusMessage* data;
@@ -78,6 +213,63 @@ void NFDi_SetFormattedError(const char* format, ...) {
     va_end(args);
     err_ptr = owned_err;
 }
+
+#ifdef NFD_DBUS_DLOPEN
+template <typename Fn>
+bool LoadDBusSymbol(void* handle, const char* name, Fn& out) {
+    static_assert(sizeof(Fn) == sizeof(void*), "Function pointer size must match void* for dlsym");
+    dlerror();
+    void* sym = dlsym(handle, name);
+    if (!sym) {
+        const char* err = dlerror();
+        NFDi_SetFormattedError(
+            "Unable to load D-Bus symbol \"%s\": %s", name, err ? err : "unknown error");
+        return false;
+    }
+    memcpy(&out, &sym, sizeof(out));
+    return true;
+}
+
+nfdresult_t LoadDBus() {
+    if (dbus_handle) return NFD_OKAY;
+
+    void* handle = dlopen("libdbus-1.so.3", RTLD_LAZY | RTLD_LOCAL);
+    if (!handle) {
+        const char* first_err = dlerror();
+        char saved_err[512];
+        snprintf(saved_err, sizeof(saved_err), "%s", first_err ? first_err : "unknown error");
+        handle = dlopen("libdbus-1.so", RTLD_LAZY | RTLD_LOCAL);
+        if (!handle) {
+            NFDi_SetFormattedError("Unable to load libdbus-1.so.3: %s", saved_err);
+            return NFD_ERROR;
+        }
+    }
+
+    struct DBusFuncs {
+#define NFD_DBUS_FIELD(name) name##_fn name;
+        NFD_DBUS_FUNC_LIST(NFD_DBUS_FIELD)
+#undef NFD_DBUS_FIELD
+    } tmp{};
+
+    bool loaded = true;
+#define NFD_LOAD_DBUS_FUNC(name) loaded = loaded && LoadDBusSymbol(handle, #name, tmp.name);
+    NFD_DBUS_FUNC_LIST(NFD_LOAD_DBUS_FUNC)
+#undef NFD_LOAD_DBUS_FUNC
+
+    if (!loaded) {
+        dlclose(handle);
+        return NFD_ERROR;
+    }
+
+#define NFD_ASSIGN_DBUS_FUNC(name) name = tmp.name;
+    NFD_DBUS_FUNC_LIST(NFD_ASSIGN_DBUS_FUNC)
+#undef NFD_ASSIGN_DBUS_FUNC
+
+    dbus_handle = handle;
+    return NFD_OKAY;
+}
+#undef NFD_DBUS_FUNC_LIST
+#endif
 
 template <typename T, typename Callback>
 T* transform(const T* begin, const T* end, T* out, Callback callback) {
@@ -1494,10 +1686,19 @@ const char* NFD_GetError(void) {
 
 void NFD_ClearError(void) {
     NFDi_SetError(nullptr);
+#ifdef NFD_DBUS_DLOPEN
+    if (dbus_handle) dbus_error_free(&dbus_err);
+#else
     dbus_error_free(&dbus_err);
+#endif
 }
 
 nfdresult_t NFD_Init(void) {
+#ifdef NFD_DBUS_DLOPEN
+    if (LoadDBus() != NFD_OKAY) {
+        return NFD_ERROR;
+    }
+#endif
     // Initialize dbus_err
     dbus_error_init(&dbus_err);
     // Get DBus connection

@@ -176,7 +176,7 @@ and it probably works on Visual Studio 2017 too.
 Make sure `libgtk-3-dev` is installed on your system.
 
 #### Portal
-Make sure `libdbus-1-dev` is installed on your system.
+Make sure `libdbus-1-dev` is installed on your system (unless building with `-DNFD_DBUS_DLOPEN=ON`, which loads `libdbus-1.so.3` dynamically at runtime via `dlopen` and does not require `libdbus-1-dev` at build time).
 
 ### macOS
 On macOS, add `AppKit` and `UniformTypeIdentifiers` to the list of frameworks.
@@ -422,7 +422,7 @@ Linux has two differences when compared with Windows and macOS: (1) Linux applic
 
 On Linux, you can use the portal implementation instead of GTK, which will open the "native" file chooser selected by the OS or customized by the user.  The user must have `xdg-desktop-portal` and a suitable backend installed (this comes pre-installed with most common desktop distros), otherwise `NFD_ERROR` will be returned.
 
-To use the portal implementation, add `-DNFD_PORTAL=ON` to the build command.
+To use the portal implementation, add `-DNFD_PORTAL=ON` to the build command.  You can also add `-DNFD_DBUS_DLOPEN=ON` to load `libdbus-1` dynamically at runtime via `dlopen` instead of linking against it at build time.
 
 *Note:  The folder picker is only supported on org.freedesktop.portal.FileChooser interface version >= 3, which corresponds to xdg-desktop-portal version >= 1.7.1.  `NFD_PickFolder()` will query the interface version at runtime, and return `NFD_ERROR` if the version is too low.*
 

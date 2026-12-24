@@ -14,16 +14,22 @@ if(nfd_PLATFORM STREQUAL PLATFORM_WIN32)
 endif()
 
 if(nfd_PLATFORM STREQUAL PLATFORM_LINUX)
-  find_package(PkgConfig REQUIRED)
   # for Linux, we support GTK3 and xdg-desktop-portal
   option(NFD_PORTAL "Use xdg-desktop-portal instead of GTK" OFF)
   if(NOT NFD_PORTAL)
+    find_package(PkgConfig REQUIRED)
     pkg_check_modules(GTK3 REQUIRED gtk+-3.0)
     message(STATUS "Using GTK version: ${GTK3_VERSION}")
     list(APPEND SOURCE_FILES nfd_gtk.cpp)
   else()
-    pkg_check_modules(DBUS REQUIRED dbus-1)
-    message(STATUS "Using D-Bus version: ${DBUS_VERSION}")
+    option(NFD_DBUS_DLOPEN "Load libdbus dynamically at runtime via dlopen" OFF)
+    if(NOT NFD_DBUS_DLOPEN)
+      find_package(PkgConfig REQUIRED)
+      pkg_check_modules(DBUS REQUIRED dbus-1)
+      message(STATUS "Using D-Bus version: ${DBUS_VERSION}")
+    else()
+      message(STATUS "Using D-Bus via dlopen")
+    endif()
     list(APPEND SOURCE_FILES nfd_portal.cpp)
   endif()
 
@@ -31,6 +37,7 @@ if(nfd_PLATFORM STREQUAL PLATFORM_LINUX)
   option(NFD_X11 "Support X11 on Linux" ON)
   option(NFD_WAYLAND "Support Wayland on Linux" ON)
   if(NFD_WAYLAND)
+    find_package(PkgConfig REQUIRED)
     pkg_check_modules(WAYLAND REQUIRED wayland-client)
     message(STATUS "Using Wayland version: ${WAYLAND_VERSION}")
     set(NFD_WAYLAND_PROTOCOL_XDG_FOREIGN ${CMAKE_CURRENT_SOURCE_DIR}/../3ps/wayland-protocols/unstable/xdg-foreign/xdg-foreign-unstable-v1.xml)
@@ -103,10 +110,17 @@ if(nfd_PLATFORM STREQUAL PLATFORM_LINUX)
     target_link_libraries(${TARGET_NAME}
       PRIVATE ${GTK3_LINK_LIBRARIES})
   else()
-    target_include_directories(${TARGET_NAME}
-      PRIVATE ${DBUS_INCLUDE_DIRS})
-    target_link_libraries(${TARGET_NAME}
-      PRIVATE ${DBUS_LINK_LIBRARIES})
+    if(NOT NFD_DBUS_DLOPEN)
+      target_include_directories(${TARGET_NAME}
+        PRIVATE ${DBUS_INCLUDE_DIRS})
+      target_link_libraries(${TARGET_NAME}
+        PRIVATE ${DBUS_LINK_LIBRARIES})
+    else()
+      target_link_libraries(${TARGET_NAME}
+        PRIVATE ${CMAKE_DL_LIBS})
+      target_compile_definitions(${TARGET_NAME}
+        PRIVATE NFD_DBUS_DLOPEN)
+    endif()
     target_compile_definitions(${TARGET_NAME}
       PUBLIC NFD_PORTAL)
   endif()
